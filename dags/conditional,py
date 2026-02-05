@@ -1,0 +1,64 @@
+from airflow import DAG
+from airflow.operators.python import PythonOperator, BranchPythonOperator
+from airflow.operators.empty import EmptyOperator
+from datetime import datetime
+import random
+
+def generate_number(**context):
+    number = random.randint(1, 100)
+    context['ti'].xcom_push(key='number', value=number)
+    print("Generated number:", number)
+
+def choose_branch(**context):
+    number = context['ti'].xcom_pull(
+        task_ids='generate_number',
+        key='number'
+    )
+
+    if number >= 50:
+        return 'high_value_task'
+    else:
+        return 'low_value_task'
+
+def high_task():
+    print("Number is HIGH → Executing high_value_task")
+
+def low_task():
+    print("Number is LOW → Executing low_value_task")
+
+with DAG(
+    dag_id="branching_conditional_dag",
+    start_date=datetime(2024, 1, 1),
+    schedule=None,   # ✅ new Airflow style
+    catchup=False
+) as dag:
+
+    start = EmptyOperator(task_id='start')
+
+    generate = PythonOperator(
+        task_id='generate_number',
+        python_callable=generate_number
+    )
+
+    branch = BranchPythonOperator(
+        task_id='branch_task',
+        python_callable=choose_branch
+    )
+
+    high = PythonOperator(
+        task_id='high_value_task',
+        python_callable=high_task
+    )
+
+    low = PythonOperator(
+        task_id='low_value_task',
+        python_callable=low_task
+    )
+
+    end = EmptyOperator(
+        task_id='end',
+        trigger_rule='none_failed_min_one_success'
+    )
+
+    start >> generate >> branch
+    branch >> [high, low] >> end
